@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Traductor Godín — Jerga Legal y Financiera de México en Español Simple</title>
+  <meta name="description" content="Chat de inteligencia artificial que traduce términos legales, trámites del SAT, requerimientos municipales y dudas financieras de México a lenguaje cotidiano." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="file-protocol-banner" id="fileProtocolBanner" hidden>
+    <span>Abriste el archivo HTML directamente. Para usar el chat con IA, ábrelo desde el servidor local:</span>
+    <a href="http://localhost:3000">http://localhost:3000</a>
+  </div>
+  <div class="app-shell" id="appShell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Menú e historial de consultas">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="36" height="36" rx="10" fill="#134E4A" />
+              <path d="M18 8V26" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" />
+              <path d="M11 13H25" stroke="#F59E0B" stroke-width="2" stroke-linecap="round" />
+              <path d="M11 13L8.5 19.5C9.4 20.4 10.6 20.9 11.8 20.9C13 20.9 14.1 20.4 15 19.5L12.5 13" stroke="#F7F5F0" stroke-width="1.6" stroke-linejoin="round" />
+              <path d="M23.5 13L21 19.5C21.9 20.4 23 20.9 24.2 20.9C25.4 20.9 26.6 20.4 27.5 19.5L25 13" stroke="#F7F5F0" stroke-width="1.6" stroke-linejoin="round" />
+              <path d="M13 26H23" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">Traductor Godín</span>
+            <span class="brand-tagline">Leyes de México sin rodeos</span>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="closeSidebarBtn" type="button" aria-label="Cerrar menú">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button class="new-chat-btn" id="newChatBtn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Nueva consulta</span>
+        </button>
+
+        <button class="tramite-shortcut-btn" id="sidebarTramiteBtn" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <div class="shortcut-copy">
+            <strong>¿Qué me piden y para qué?</strong>
+            <span>Analizar aviso o trámite</span>
+          </div>
+        </button>
+      </div>
+
+      <div class="sidebar-section-label">Tus consultas recientes</div>
+      <nav class="history-list" id="historyList" aria-label="Historial de chats">
+        <!-- Populated dynamically -->
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="scope-card">
+          <div class="scope-card-title">
+            <span class="mx-dot" aria-hidden="true"></span>
+            Reglas de este asistente
+          </div>
+          <ul class="scope-list">
+            <li>Solo marco legal de <strong>México</strong></li>
+            <li>Solo temas <strong>legales y financieros</strong></li>
+            <li>Tecnicismos con tarjeta al pasar el mouse</li>
+            <li>Siempre incluye un ejemplo cotidiano</li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <main class="main-area" id="mainArea">
+      <!-- Drag & Drop Overlay -->
+      <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+        <div class="drop-overlay-card">
+          <div class="drop-overlay-icon">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <h3>Suelta tu notificación o documento aquí</h3>
+          <p>Aceptamos PDF, fotos (JPG, PNG, WEBP), Word (.docx) o texto (.txt). Lo traduciremos en modo <strong>"¿Qué me piden y para qué?"</strong>.</p>
+        </div>
+      </div>
+
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="openSidebarBtn" type="button" aria-label="Abrir menú">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="topbar-title-group">
+            <h1 class="topbar-title" id="currentChatTitle">Nueva consulta legal</h1>
+            <span class="jurisdiction-pill" title="Todas las respuestas se basan en legislación vigente de México">
+              <span class="mx-flag-strip" aria-hidden="true"><i></i><i></i><i></i></span>
+              Legislación de México
+            </span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button class="mode-toggle-pill" id="headerModeToggle" type="button" aria-pressed="false" title="Activa el análisis estructurado de notificaciones y trámites">
+            <span class="mode-indicator"></span>
+            <span class="mode-label">Modo Trámite: ¿Qué me piden y para qué?</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Conversation Canvas -->
+      <section class="chat-canvas" id="chatCanvas" aria-live="polite">
+        <!-- Empty / Welcome View -->
+        <div class="welcome-view" id="welcomeView">
+          <div class="welcome-badge">
+            <span class="mx-flag-strip" aria-hidden="true"><i></i><i></i><i></i></span>
+            Traductor Legal y Financiero · México
+          </div>
+
+          <h2 class="welcome-heading">
+            Entiende cualquier papel legal o financiero <em>sin dolores de cabeza.</em>
+          </h2>
+
+          <p class="welcome-sub">
+            Pregúntame sobre leyes mexicanas, contratos, impuestos del SAT, derechos laborales o bancos. Si te llegó una notificación, súbela y te digo <strong>qué es, qué pasa si la ignoras, qué papeles juntar y a qué ventanilla ir</strong>.
+          </p>
+
+          <!-- Upload CTA Banner for "¿Qué me piden y para qué?" -->
+          <div class="tramite-hero-card" id="welcomeUploadCard" role="button" tabindex="0">
+            <div class="tramite-hero-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+            </div>
+            <div class="tramite-hero-body">
+              <div class="tramite-hero-kicker">¿Qué me piden y para qué?</div>
+              <h3>¿Te llegó una carta del SAT, multa o requerimiento municipal?</h3>
+              <p>Sube la foto o PDF aquí (o arrástralo a esta ventana) y recibe un resumen claro con tus 4 respuestas clave.</p>
+            </div>
+            <span class="tramite-hero-btn">Subir documento</span>
+          </div>
+
+          <!-- Starter Prompts Grid -->
+          <div class="starters-label">O prueba con una duda frecuente en México</div>
+          <div class="starters-grid" id="startersGrid">
+            <button class="starter-card" type="button" data-mode="tramite" data-prompt="Me llegó una carta invitación del SAT al Buzón Tributario diciendo que hay diferencias entre mis depósitos bancarios y mis declaraciones. ¿Qué me piden y para qué?">
+              <span class="starter-tag tag-tramite">Trámite · SAT</span>
+              <strong>Carta invitación del SAT</strong>
+              <span>Diferencias entre depósitos y declaraciones en el Buzón Tributario</span>
+            </button>
+
+            <button class="starter-card" type="button" data-mode="tramite" data-prompt="Recibí un requerimiento de mi municipio para regularizar la licencia de funcionamiento de mi local y mencionan una posible multa en UMAs. ¿Qué me piden y para qué?">
+              <span class="starter-tag tag-tramite">Trámite · Municipal</span>
+              <strong>Requerimiento municipal</strong>
+              <span>Licencia de funcionamiento y posible multa en UMAs</span>
+            </button>
+
+            <button class="starter-card" type="button" data-mode="auto" data-prompt="En México, ¿cuál es la diferencia entre finiquito y liquidación si me despiden sin causa justificada, y qué conceptos me deben pagar?">
+              <span class="starter-tag tag-legal">Laboral · LFT</span>
+              <strong>Finiquito vs. liquidación</strong>
+              <span>Qué te corresponde por ley si te despiden en México</span>
+            </button>
+
+            <button class="starter-card" type="button" data-mode="auto" data-prompt="¿Qué significa el CAT y el interés moratorio en una tarjeta de crédito en México, y cuánto tiempo tarda en limpiarse una mala nota en el Buró de Crédito?">
+              <span class="starter-tag tag-finance">Financiero · CONDUSEF</span>
+              <strong>CAT, intereses y Buró</strong>
+              <span>Entiende el costo real de tu tarjeta de crédito</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Messages Container -->
+        <div class="messages-list" id="messagesList" hidden></div>
+      </section>
+
+      <!-- Composer Bar -->
+      <footer class="composer-shell">
+        <form class="composer-form" id="chatForm" novalidate>
+          <!-- File Preview Bar -->
+          <div class="attachment-preview" id="attachmentPreview" hidden>
+            <div class="attachment-thumb" id="attachmentThumb" aria-hidden="true"></div>
+            <div class="attachment-meta">
+              <span class="attachment-name" id="attachmentName"></span>
+              <span class="attachment-sub" id="attachmentSub">Se analizará en modo "¿Qué me piden y para qué?"</span>
+            </div>
+            <button type="button" class="attachment-remove" id="removeAttachmentBtn" aria-label="Quitar archivo adjunto">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+
+          <div class="composer-box" id="composerBox">
+            <input
+              type="file"
+              id="fileInput"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.heic,.docx,.doc,.txt,.csv"
+              hidden
+            />
+
+            <button
+              type="button"
+              class="composer-icon-btn"
+              id="attachBtn"
+              title="Subir notificación, foto o PDF (máx. 15 MB)"
+              aria-label="Subir notificación o documento"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+
+            <textarea
+              id="messageInput"
+              rows="1"
+              placeholder="Escribe tu duda legal o financiera de México, o pega una notificación..."
+              aria-label="Escribe tu consulta legal o financiera"
+            ></textarea>
+
+            <button
+              type="button"
+              class="composer-mode-chip"
+              id="composerModeChip"
+              aria-pressed="false"
+              title="Activar modo estructurado para trámites y notificaciones"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>Trámite</span>
+            </button>
+
+            <button
+              type="submit"
+              class="send-btn"
+              id="sendBtn"
+              aria-label="Enviar consulta"
+              disabled
+            >
+              <svg class="send-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+
+          <div class="composer-footnote">
+            <span>Basado en leyes vigentes de México · Solo dudas legales y financieras</span>
+            <span class="footnote-tip">Pasa el mouse sobre los <mark class="demo-term" data-term="tecnicismo" data-category="Ejemplo" data-meaning="Es una palabra complicada que usan abogados, bancos o el gobierno; aquí la subrayamos para explicártela en español sencillo al pasar el mouse.">tecnicismos</mark> subrayados para ver su significado</span>
+          </div>
+        </form>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Viewport-aware Floating Glossary Card (Hover / Focus / Tap) -->
+  <div
+    class="glossary-popover"
+    id="glossaryPopover"
+    role="tooltip"
+    aria-hidden="true"
+  >
+    <div class="glossary-popover-arrow" id="glossaryPopoverArrow"></div>
+    <div class="glossary-popover-header">
+      <span class="glossary-popover-category" id="popoverCategory">Legal</span>
+      <span class="glossary-popover-label">En términos simples · MX</span>
+    </div>
+    <div class="glossary-popover-term" id="popoverTerm"></div>
+    <p class="glossary-popover-meaning" id="popoverMeaning"></p>
+  </div>
+
+  <script>
+    if (window.location.protocol === "file:") {
+      var banner = document.getElementById("fileProtocolBanner");
+      if (banner) banner.hidden = false;
+    }
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

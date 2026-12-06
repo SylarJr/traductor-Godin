@@ -1,0 +1,275 @@
+import { GoogleGenAI } from "@google/genai";
+import { SYSTEM_INSTRUCTION } from "./legalPrompt.js";
+import { legalResponseSchema } from "./responseSchema.js";
+
+const IMAGE_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "image/gif",
+  "image/bmp",
+  "image/tiff",
+]);
+
+const DOCUMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "application/vnd.oasis.opendocument.text",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+
+const PLAIN_TEXT_MIME_TYPES = new Set([
+  "text/plain",
+  "text/markdown",
+  "application/rtf",
+]);
+
+let clientInstance = null;
+
+function getClient() {
+  if (!clientInstance) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error("Falta configurar GEMINI_API_KEY en el archivo .env.");
+    }
+    clientInstance = new GoogleGenAI({ apiKey });
+  }
+  return clientInstance;
+}
+
+function buildInputBlocks({ message, mode, file }) {
+  const parts = [];
+  const prefixLines = [];
+
+  if (mode === "tramite") {
+    prefixLines.push(
+      '[MODO ACTIVO: "¿Qué me piden y para qué?"] El usuario quiere analizar un trámite, aviso o notificación oficial en México y recibir el resumen estructurado (Qué es, qué pasa si lo ignoras, qué documentos necesitas y a qué ventanilla ir).'
+    );
+  }
+
+  const userText = (message || "").trim();
+
+  if (file) {
+    const mime = file.mimetype || "application/octet-stream";
+
+    if (IMAGE_MIME_TYPES.has(mime)) {
+      prefixLines.push(
+        `El usuario adjuntó la imagen "${file.originalname}" para analizarla como posible notificación, documento legal o financiero en México.`
+      );
+      parts.push({
+        type: "image",
+        data: file.buffer.toString("base64"),
+        mime_type: mime,
+      });
+    } else if (DOCUMENT_MIME_TYPES.has(mime)) {
+      prefixLines.push(
+        `El usuario adjuntó el documento "${file.originalname}" para analizarlo como posible notificación, trámite o documento legal/financiero en México.`
+      );
+      parts.push({
+        type: "document",
+        data: file.buffer.toString("base64"),
+        mime_type: mime,
+      });
+    } else if (PLAIN_TEXT_MIME_TYPES.has(mime)) {
+      const fileText = file.buffer.toString("utf-8").slice(0, 30000);
+      prefixLines.push(
+        `El usuario adjuntó el archivo de texto "${file.originalname}" con el siguiente contenido:\n\n---\n${fileText}\n---`
+      );
+    } else {
+      throw new Error(
+        `Formato de archivo no compatible (${mime}). Sube un PDF, imagen (JPG, PNG, WEBP), Word (.docx) o archivo de texto (.txt).`
+      );
+    }
+  }
+
+  const combinedText = [
+    ...prefixLines,
+    userText ||
+      (file
+        ? "Explícame en términos simples qué es este documento, qué me piden y qué debo hacer en México."
+        : ""),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  parts.unshift({ type: "text", text: combinedText });
+  return [
+    {
+      type: "user_input",
+      content: parts,
+    },
+  ];
+}
+
+function normalizeResponse(raw) {
+  const responseType = ["legal_qa", "tramite", "out_of_scope"].includes(
+    raw?.response_type
+  )
+    ? raw.response_type
+    : "legal_qa";
+
+  const glossary = Array.isArray(raw?.glossary)
+    ? raw.glossary
+        .filter(
+          (item) =>
+            item &&
+            typeof item.term === "string" &&
+            item.term.trim().length > 0 &&
+            typeof item.simple_meaning === "string" &&
+            item.simple_meaning.trim().length > 0
+        )
+        .map((item) => ({
+          term: item.term.trim(),
+          simple_meaning: item.simple_meaning.trim(),
+          category: (item.category || "Legal").trim(),
+        }))
+    : [];
+
+  const normalized = {
+    response_type: responseType,
+    title:
+      typeof raw?.title === "string" && raw.title.trim()
+        ? raw.title.trim()
+        : responseType === "out_of_scope"
+          ? "Solo atiendo dudas legales y financieras"
+          : "Explicación en español simple",
+    jurisdiction_badge:
+      typeof raw?.jurisdiction_badge === "string" &&
+      raw.jurisdiction_badge.trim()
+        ? raw.jurisdiction_badge.trim()
+        : responseType === "out_of_scope"
+          ? "Fuera de tema"
+          : "Leyes de México (MX)",
+    simple_answer:
+      typeof raw?.simple_answer === "string" && raw.simple_answer.trim()
+        ? raw.simple_answer.trim()
+        : "No pude generar una explicación clara. Intenta reformular tu duda legal o financiera.",
+    glossary: responseType === "out_of_scope" ? [] : glossary,
+    legal_basis_note:
+      typeof raw?.legal_basis_note === "string" && raw.legal_basis_note.trim()
+        ? raw.legal_basis_note.trim()
+        : "Orientación informativa basada en la legislación vigente de México. No sustituye asesoría jurídica o contable formal en juicios.",
+    suggested_followups: Array.isArray(raw?.suggested_followups)
+      ? raw.suggested_followups
+          .filter((s) => typeof s === "string" && s.trim())
+          .slice(0, 3)
+      : [],
+  };
+
+  if (responseType === "tramite" && raw?.tramite_summary) {
+    const ts = raw.tramite_summary;
+    normalized.tramite_summary = {
+      urgency: ["alta", "media", "baja", "informativa"].includes(ts.urgency)
+        ? ts.urgency
+        : "media",
+      deadline_note:
+        typeof ts.deadline_note === "string" && ts.deadline_note.trim()
+          ? ts.deadline_note.trim()
+          : "Revisa la fecha de notificación en tu documento para confirmar el plazo exacto.",
+      que_es:
+        typeof ts.que_es === "string" && ts.que_es.trim()
+          ? ts.que_es.trim()
+          : "Documento o trámite ante una autoridad en México.",
+      que_pasa_si_ignoras:
+        typeof ts.que_pasa_si_ignoras === "string" &&
+        ts.que_pasa_si_ignoras.trim()
+          ? ts.que_pasa_si_ignoras.trim()
+          : "Ignorarlo puede generar recargos, multas o dificultar trámites futuros.",
+      documentos_necesarios: Array.isArray(ts.documentos_necesarios)
+        ? ts.documentos_necesarios.filter(
+            (d) => typeof d === "string" && d.trim()
+          )
+        : ["Identificación oficial vigente (INE)", "Copia del aviso o notificación"],
+      a_que_ventanilla_ir:
+        typeof ts.a_que_ventanilla_ir === "string" &&
+        ts.a_que_ventanilla_ir.trim()
+          ? ts.a_que_ventanilla_ir.trim()
+          : "Acude al portal oficial o ventanilla de atención ciudadana de la dependencia que emitió el aviso.",
+    };
+  }
+
+  if (responseType !== "out_of_scope" && raw?.everyday_example?.story) {
+    normalized.everyday_example = {
+      title:
+        typeof raw.everyday_example.title === "string" &&
+        raw.everyday_example.title.trim()
+          ? raw.everyday_example.title.trim()
+          : "Ejemplo de la vida diaria",
+      story: raw.everyday_example.story.trim(),
+    };
+  }
+
+  return normalized;
+}
+
+export async function askLegalTranslator({
+  message,
+  mode = "auto",
+  file = null,
+  previousInteractionId = null,
+}) {
+  const ai = getClient();
+  const model = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
+  const input = buildInputBlocks({ message, mode, file });
+
+  const requestPayload = {
+    model,
+    input,
+    system_instruction: SYSTEM_INSTRUCTION,
+    generation_config: {
+      thinking_level: "low",
+    },
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: legalResponseSchema,
+    },
+  };
+
+  if (previousInteractionId) {
+    requestPayload.previous_interaction_id = previousInteractionId;
+  }
+
+  let interaction;
+  try {
+    interaction = await ai.interactions.create(requestPayload);
+  } catch (err) {
+    // If a previous interaction ID expired or is invalid, retry fresh without losing the turn
+    if (previousInteractionId) {
+      delete requestPayload.previous_interaction_id;
+      interaction = await ai.interactions.create(requestPayload);
+    } else {
+      throw err;
+    }
+  }
+
+  const rawText = interaction.output_text;
+  if (!rawText) {
+    throw new Error("El modelo no devolvió contenido en esta respuesta.");
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    // Strip accidental markdown code fences if ever returned
+    const cleaned = rawText
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    parsed = JSON.parse(cleaned);
+  }
+
+  return {
+    interactionId: interaction.id || null,
+    model,
+    data: normalizeResponse(parsed),
+  };
+}
