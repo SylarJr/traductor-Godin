@@ -49,7 +49,7 @@ function buildInputBlocks({ message, mode, file }) {
 
   if (mode === "tramite") {
     prefixLines.push(
-      '[MODO ACTIVO: "¿Qué me piden y para qué?"] El usuario quiere analizar un trámite, aviso o notificación oficial en México y recibir el resumen estructurado (Qué es, qué pasa si lo ignoras, qué documentos necesitas y a qué ventanilla ir).'
+      "[MODO ACTIVO: Resumen estructurado] El usuario quiere analizar este documento, aviso o situación legal/financiera en México con el bloque estructurado completo (tramite_summary). Adapta el encabezado (section_heading) y las etiquetas (incluido location_label: 'A qué ventanilla ir', 'Lugar a acudir', 'Institución a la que debes acudir', etc.) al contexto exacto del caso."
     );
   }
 
@@ -165,32 +165,52 @@ function normalizeResponse(raw) {
   if (responseType === "tramite" && raw?.tramite_summary) {
     const ts = raw.tramite_summary;
     normalized.tramite_summary = {
+      section_heading:
+        typeof ts.section_heading === "string" && ts.section_heading.trim()
+          ? ts.section_heading.trim()
+          : "Datos clave a considerar",
       urgency: ["alta", "media", "baja", "informativa"].includes(ts.urgency)
         ? ts.urgency
         : "media",
       deadline_note:
         typeof ts.deadline_note === "string" && ts.deadline_note.trim()
           ? ts.deadline_note.trim()
-          : "Revisa la fecha de notificación en tu documento para confirmar el plazo exacto.",
+          : "Revisa las fechas del documento o consulta el plazo vigente para tu caso.",
+      que_es_label:
+        typeof ts.que_es_label === "string" && ts.que_es_label.trim()
+          ? ts.que_es_label.trim()
+          : "Qué es",
       que_es:
         typeof ts.que_es === "string" && ts.que_es.trim()
           ? ts.que_es.trim()
-          : "Documento o trámite ante una autoridad en México.",
+          : "Documento, situación o trámite ante una autoridad o institución en México.",
+      consequences_label:
+        typeof ts.consequences_label === "string" && ts.consequences_label.trim()
+          ? ts.consequences_label.trim()
+          : "Qué pasa si lo ignoras",
       que_pasa_si_ignoras:
         typeof ts.que_pasa_si_ignoras === "string" &&
         ts.que_pasa_si_ignoras.trim()
           ? ts.que_pasa_si_ignoras.trim()
           : "Ignorarlo puede generar recargos, multas o dificultar trámites futuros.",
+      documents_label:
+        typeof ts.documents_label === "string" && ts.documents_label.trim()
+          ? ts.documents_label.trim()
+          : "Qué documentos necesitas",
       documentos_necesarios: Array.isArray(ts.documentos_necesarios)
         ? ts.documentos_necesarios.filter(
             (d) => typeof d === "string" && d.trim()
           )
-        : ["Identificación oficial vigente (INE)", "Copia del aviso o notificación"],
+        : ["Identificación oficial vigente (INE)", "Copia del aviso o documento"],
+      location_label:
+        typeof ts.location_label === "string" && ts.location_label.trim()
+          ? ts.location_label.trim()
+          : "Lugar a acudir",
       a_que_ventanilla_ir:
         typeof ts.a_que_ventanilla_ir === "string" &&
         ts.a_que_ventanilla_ir.trim()
           ? ts.a_que_ventanilla_ir.trim()
-          : "Acude al portal oficial o ventanilla de atención ciudadana de la dependencia que emitió el aviso.",
+          : "Acude al portal oficial o a la institución correspondiente que atiende este asunto en México.",
     };
   }
 

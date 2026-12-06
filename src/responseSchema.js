@@ -5,7 +5,7 @@ export const legalResponseSchema = {
       type: "string",
       enum: ["legal_qa", "tramite", "out_of_scope"],
       description:
-        "Use 'tramite' for notifications, SAT letters, municipal requirements, fines, or step-by-step Mexican legal/administrative procedures ('¿Qué me piden y para qué?'). Use 'legal_qa' for general Mexican legal, tax, labor, or financial questions. Use 'out_of_scope' for anything that is NOT legal, tax, labor, administrative, or financial.",
+        "Use 'tramite' whenever a structured action/review block helps the user: notifications, SAT letters, municipal requirements, fines, warnings, contracts to review, labor disputes, or step-by-step Mexican legal/financial cases. Use 'legal_qa' for purely conceptual Mexican legal or financial questions. Use 'out_of_scope' for anything that is NOT legal, tax, labor, administrative, or financial.",
     },
     title: {
       type: "string",
@@ -25,46 +25,76 @@ export const legalResponseSchema = {
     tramite_summary: {
       type: "object",
       description:
-        "OBLIGATORIO cuando response_type es 'tramite'. Resumen estructurado del modo '¿Qué me piden y para qué?'. Omitir si response_type no es 'tramite'.",
+        "OBLIGATORIO cuando response_type es 'tramite'. Bloque estructurado adaptado al contexto real del caso (trámite, advertencia, puntos a observar, datos a considerar, etc.). Omitir si response_type no es 'tramite'.",
       properties: {
+        section_heading: {
+          type: "string",
+          description:
+            "Encabezado dinámico del bloque según el contexto del caso. Ejemplos: '¿Qué me piden y para qué?' (requerimientos/notificaciones que solicitan algo), 'Advertencia importante' (multas, embargos, cobranzas o plazos críticos), 'Puntos a observar' (contratos, cláusulas o estados de cuenta), 'Datos a considerar' (despidos, finiquitos, quejas o trámites informativos). NO repitas siempre el mismo título; elige el más natural para el caso.",
+        },
         urgency: {
           type: "string",
           enum: ["alta", "media", "baja", "informativa"],
-          description: "Nivel de urgencia para atender el trámite o notificación.",
+          description: "Nivel de urgencia o atención del caso.",
         },
         deadline_note: {
           type: "string",
           description:
-            "Plazo o fecha límite mencionada en el documento o prevista en la ley mexicana (ej. 'Tienes 15 días hábiles a partir de la notificación').",
+            "Plazo, fecha límite o ventana de tiempo clave mencionada en el documento o prevista en la ley mexicana (ej. 'Tienes 15 días hábiles desde la notificación' o 'Tienes 2 meses por ley para demandar despido injustificado').",
+        },
+        que_es_label: {
+          type: "string",
+          description:
+            "Etiqueta contextual corta para el bloque 1 (ej. 'Qué es', 'De qué trata este aviso', 'Qué debes saber', 'En qué consiste').",
         },
         que_es: {
           type: "string",
           description:
-            "Qué es este documento o trámite en palabras muy simples y qué institución de México lo emite.",
+            "Explicación muy simple de qué es el documento, situación o trámite y qué autoridad o institución de México interviene.",
+        },
+        consequences_label: {
+          type: "string",
+          description:
+            "Etiqueta contextual corta para el bloque 2 (ej. 'Qué pasa si lo ignoras', 'Riesgos a considerar', 'Advertencia clave', 'Qué pasa si dejas pasar el plazo').",
         },
         que_pasa_si_ignoras: {
           type: "string",
           description:
-            "Consecuencias reales en México si se ignora (multas, recargos, bloqueos, embargos o pérdida de derechos), explicado sin alarmismo innecesario pero con claridad.",
+            "Consecuencias reales o riesgos en México si se ignora o no se atiende (multas, recargos, bloqueos, pérdidas de derechos o cláusulas abusivas).",
+        },
+        documents_label: {
+          type: "string",
+          description:
+            "Etiqueta contextual corta para el bloque 3 (ej. 'Qué documentos necesitas', 'Documentos a reunir', 'Puntos y datos que debes revisar', 'Pruebas o papeles clave').",
         },
         documentos_necesarios: {
           type: "array",
           items: { type: "string" },
           description:
-            "Lista clara y práctica de los documentos o requisitos necesarios para atenderlo en México.",
+            "Lista clara y práctica de los documentos, requisitos o puntos concretos a revisar/juntar en México.",
+        },
+        location_label: {
+          type: "string",
+          description:
+            "Etiqueta contextual corta para el bloque 4 según a dónde debe ir el usuario: usa 'A qué ventanilla ir' si es ventanilla física de trámite; usa 'Lugar a acudir' o 'Institución a la que debes acudir' si es una dependencia/organismo (PROFEDET, CONDUSEF, PROFECO, PRODECON, juzgado, banco); usa 'Dónde atenderlo' si es en línea y/o presencial.",
         },
         a_que_ventanilla_ir: {
           type: "string",
           description:
-            "Dónde se atiende en México (portal oficial en línea y/o ventanilla física) y qué primer paso dar.",
+            "Dónde se atiende en México (institución, dependencia, ventanilla física o portal oficial en línea) y cuál es el primer paso práctico.",
         },
       },
       required: [
+        "section_heading",
         "urgency",
         "deadline_note",
+        "que_es_label",
         "que_es",
+        "consequences_label",
         "que_pasa_si_ignoras",
+        "documents_label",
         "documentos_necesarios",
+        "location_label",
         "a_que_ventanilla_ir",
       ],
     },
