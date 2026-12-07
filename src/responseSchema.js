@@ -5,83 +5,73 @@ export const legalResponseSchema = {
       type: "string",
       enum: ["legal_qa", "tramite", "out_of_scope"],
       description:
-        "Use 'tramite' whenever a structured action/review block helps the user: notifications, SAT letters, municipal requirements, fines, warnings, contracts to review, labor disputes, or step-by-step Mexican legal/financial cases. Use 'legal_qa' for purely conceptual Mexican legal or financial questions. Use 'out_of_scope' for anything that is NOT legal, tax, labor, administrative, or financial.",
-    },
-    title: {
-      type: "string",
-      description:
-        "Título corto, claro y directo en español cotidiano (máx. 10 palabras).",
+        "'tramite' cuando ayude un bloque estructurado (notificaciones, SAT, multas, cobranzas, contratos, despidos, trámites). 'legal_qa' para dudas conceptuales legales o financieras de México. 'out_of_scope' para temas no legales ni financieros.",
     },
     jurisdiction_badge: {
       type: "string",
       description:
-        "Etiqueta breve del marco legal mexicano aplicable, ej. 'SAT · Código Fiscal (MX)', 'Ley Federal del Trabajo (MX)', 'CONDUSEF · Financiero (MX)', 'Trámite Municipal (MX)' o 'Solo temas legales y financieros'.",
+        "Marco legal mexicano breve (ej. 'SAT · CFF (MX)', 'LFT (MX)', 'CONDUSEF (MX)', 'Municipal (MX)').",
+    },
+    title: {
+      type: "string",
+      description: "Título claro y breve en español cotidiano (máx. 9 palabras).",
     },
     simple_answer: {
       type: "string",
       description:
-        "Explicación principal en español cotidiano de México, sin jerga complicada. Separa párrafos con doble salto de línea. Si usas algún tecnicismo necesario, inclúyelo exactamente igual en el arreglo glossary.",
+        "Explicación directa y concisa en español cotidiano de México, sin jerga innecesaria. En 'tramite' usa 1 párrafo breve (2-3 oraciones) sin repetir lo del bloque estructurado. En 'legal_qa' usa 1-2 párrafos cortos.",
     },
     tramite_summary: {
       type: "object",
       description:
-        "OBLIGATORIO cuando response_type es 'tramite'. Bloque estructurado adaptado al contexto real del caso (trámite, advertencia, puntos a observar, datos a considerar, etc.). Omitir si response_type no es 'tramite'.",
+        "Solo cuando response_type es 'tramite'. Bloque conciso y adaptado al contexto del caso. Omitir en 'legal_qa' y 'out_of_scope'.",
       properties: {
         section_heading: {
           type: "string",
           description:
-            "Encabezado dinámico del bloque según el contexto del caso. Ejemplos: '¿Qué me piden y para qué?' (requerimientos/notificaciones que solicitan algo), 'Advertencia importante' (multas, embargos, cobranzas o plazos críticos), 'Puntos a observar' (contratos, cláusulas o estados de cuenta), 'Datos a considerar' (despidos, finiquitos, quejas o trámites informativos). NO repitas siempre el mismo título; elige el más natural para el caso.",
+            "Encabezado dinámico según el caso: '¿Qué me piden y para qué?' (requerimientos/notificaciones), 'Advertencia importante' (multas/embargos/cobranzas), 'Puntos a observar' (contratos/cláusulas), 'Datos a considerar' (despidos/quejas/casos prácticos).",
         },
         urgency: {
           type: "string",
           enum: ["alta", "media", "baja", "informativa"],
-          description: "Nivel de urgencia o atención del caso.",
         },
         deadline_note: {
           type: "string",
-          description:
-            "Plazo, fecha límite o ventana de tiempo clave mencionada en el documento o prevista en la ley mexicana (ej. 'Tienes 15 días hábiles desde la notificación' o 'Tienes 2 meses por ley para demandar despido injustificado').",
+          description: "Plazo o fecha límite clave en 1 oración corta.",
         },
         que_es_label: {
           type: "string",
-          description:
-            "Etiqueta contextual corta para el bloque 1 (ej. 'Qué es', 'De qué trata este aviso', 'Qué debes saber', 'En qué consiste').",
+          description: "Etiqueta breve del bloque 1 (ej. 'Qué es', 'De qué trata', 'Qué debes saber').",
         },
         que_es: {
           type: "string",
-          description:
-            "Explicación muy simple de qué es el documento, situación o trámite y qué autoridad o institución de México interviene.",
+          description: "Explicación en 1-2 oraciones cortas.",
         },
         consequences_label: {
           type: "string",
-          description:
-            "Etiqueta contextual corta para el bloque 2 (ej. 'Qué pasa si lo ignoras', 'Riesgos a considerar', 'Advertencia clave', 'Qué pasa si dejas pasar el plazo').",
+          description: "Etiqueta breve del bloque 2 (ej. 'Qué pasa si lo ignoras', 'Riesgos a considerar').",
         },
         que_pasa_si_ignoras: {
           type: "string",
-          description:
-            "Consecuencias reales o riesgos en México si se ignora o no se atiende (multas, recargos, bloqueos, pérdidas de derechos o cláusulas abusivas).",
+          description: "Consecuencias reales en México en 1-2 oraciones cortas.",
         },
         documents_label: {
           type: "string",
-          description:
-            "Etiqueta contextual corta para el bloque 3 (ej. 'Qué documentos necesitas', 'Documentos a reunir', 'Puntos y datos que debes revisar', 'Pruebas o papeles clave').",
+          description: "Etiqueta breve del bloque 3 (ej. 'Qué documentos necesitas', 'Puntos a revisar').",
         },
         documentos_necesarios: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Lista clara y práctica de los documentos, requisitos o puntos concretos a revisar/juntar en México.",
+          description: "3 a 5 elementos cortos y concretos.",
         },
         location_label: {
           type: "string",
           description:
-            "Etiqueta contextual corta para el bloque 4 según a dónde debe ir el usuario: usa 'A qué ventanilla ir' si es ventanilla física de trámite; usa 'Lugar a acudir' o 'Institución a la que debes acudir' si es una dependencia/organismo (PROFEDET, CONDUSEF, PROFECO, PRODECON, juzgado, banco); usa 'Dónde atenderlo' si es en línea y/o presencial.",
+            "'A qué ventanilla ir' (ventanilla/módulo), 'Lugar a acudir' o 'Institución a la que debes acudir' (PROFEDET, CONDUSEF, PROFECO, PRODECON, banco, juzgado), o 'Dónde atenderlo' (portal y/o presencial).",
         },
         a_que_ventanilla_ir: {
           type: "string",
-          description:
-            "Dónde se atiende en México (institución, dependencia, ventanilla física o portal oficial en línea) y cuál es el primer paso práctico.",
+          description: "Dónde acudir en México y primer paso en 1-2 oraciones.",
         },
       },
       required: [
@@ -98,66 +88,50 @@ export const legalResponseSchema = {
         "a_que_ventanilla_ir",
       ],
     },
+    everyday_example: {
+      type: "object",
+      description:
+        "Obligatorio en 'legal_qa' y 'tramite'. Ejemplo breve (2-3 oraciones) ambientado en México. Omitir en 'out_of_scope'.",
+      properties: {
+        title: { type: "string", description: "Título breve (ej. 'Ejemplo simple')." },
+        story: { type: "string", description: "Ejemplo cotidiano breve en pesos mexicanos." },
+      },
+      required: ["title", "story"],
+    },
     glossary: {
       type: "array",
       description:
-        "Lista de tecnicismos legales o financieros necesarios que aparecen en el texto de la respuesta (simple_answer, tramite_summary o everyday_example). Cada 'term' DEBE aparecer escrito exactamente igual en alguno de esos textos para poder resaltarlo con tarjeta interactiva al pasar el mouse. Dejar vacío solo si response_type es 'out_of_scope' o si no se usó ningún tecnicismo.",
+        "2 a 4 tecnicismos legales o financieros necesarios escritos EXACTAMENTE igual que en simple_answer, tramite_summary o everyday_example. Vacío en 'out_of_scope'.",
       items: {
         type: "object",
         properties: {
-          term: {
-            type: "string",
-            description:
-              "El tecnicismo exacto tal como aparece escrito en la respuesta (ej. 'Buzón Tributario', 'crédito fiscal', 'UMA', 'CAT', 'finiquito').",
-          },
+          term: { type: "string" },
           simple_meaning: {
             type: "string",
-            description:
-              "Definición súper clara en términos cotidianos (1 a 2 oraciones cortas, sin jerga complicada), siempre en el contexto de México.",
+            description: "Definición en 1 oración corta sin jerga complicada.",
           },
           category: {
             type: "string",
-            description:
-              "Categoría corta en una palabra: 'Fiscal', 'Laboral', 'Financiero', 'Civil', 'Trámite' o 'Mercantil'.",
+            description: "'Fiscal', 'Laboral', 'Financiero', 'Civil', 'Trámite' o 'Mercantil'.",
           },
         },
         required: ["term", "simple_meaning", "category"],
       },
     },
-    everyday_example: {
-      type: "object",
-      description:
-        "OBLIGATORIO para response_type 'legal_qa' y 'tramite'. Un ejemplo simple, cotidiano y fácil de imaginar en México al final de la respuesta. Omitir si response_type es 'out_of_scope'.",
-      properties: {
-        title: {
-          type: "string",
-          description:
-            "Título breve del ejemplo (ej. 'Ejemplo de la vida diaria', 'Imagínalo así').",
-        },
-        story: {
-          type: "string",
-          description:
-            "Ejemplo concreto y sencillo en contexto mexicano (en pesos mexicanos y situaciones comunes) que ilustre perfectamente la explicación.",
-        },
-      },
-      required: ["title", "story"],
-    },
     legal_basis_note: {
       type: "string",
-      description:
-        "Nota corta con el sustento general en México (ley o dependencia) y recordatorio breve de orientación informativa.",
+      description: "1 oración breve con la ley/autoridad de México y aviso informativo.",
     },
     suggested_followups: {
       type: "array",
       items: { type: "string" },
-      description:
-        "2 a 3 preguntas cortas de seguimiento que el usuario podría hacer a continuación (si es out_of_scope, dar 3 ejemplos de dudas legales o financieras de México).",
+      description: "2 preguntas cortas de seguimiento (3 ejemplos legales/financieros MX si es out_of_scope).",
     },
   },
   required: [
     "response_type",
-    "title",
     "jurisdiction_badge",
+    "title",
     "simple_answer",
     "glossary",
     "legal_basis_note",

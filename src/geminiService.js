@@ -2,6 +2,9 @@ import { GoogleGenAI } from "@google/genai";
 import { SYSTEM_INSTRUCTION } from "./legalPrompt.js";
 import { legalResponseSchema } from "./responseSchema.js";
 
+// Modelo bloqueado exclusivamente a Gemini 4 Hydrogen
+export const LOCKED_MODEL = "gemini-4-hydrogen";
+
 const IMAGE_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -49,7 +52,7 @@ function buildInputBlocks({ message, mode, file }) {
 
   if (mode === "tramite") {
     prefixLines.push(
-      "[MODO ACTIVO: Resumen estructurado] El usuario quiere analizar este documento, aviso o situación legal/financiera en México con el bloque estructurado completo (tramite_summary). Adapta el encabezado (section_heading) y las etiquetas (incluido location_label: 'A qué ventanilla ir', 'Lugar a acudir', 'Institución a la que debes acudir', etc.) al contexto exacto del caso."
+      "[MODO: Resumen paso a paso] Usa response_type='tramite' con tramite_summary conciso y adapta section_heading y location_label al contexto real."
     );
   }
 
@@ -59,18 +62,14 @@ function buildInputBlocks({ message, mode, file }) {
     const mime = file.mimetype || "application/octet-stream";
 
     if (IMAGE_MIME_TYPES.has(mime)) {
-      prefixLines.push(
-        `El usuario adjuntó la imagen "${file.originalname}" para analizarla como posible notificación, documento legal o financiero en México.`
-      );
+      prefixLines.push(`Imagen adjunta: "${file.originalname}".`);
       parts.push({
         type: "image",
         data: file.buffer.toString("base64"),
         mime_type: mime,
       });
     } else if (DOCUMENT_MIME_TYPES.has(mime)) {
-      prefixLines.push(
-        `El usuario adjuntó el documento "${file.originalname}" para analizarlo como posible notificación, trámite o documento legal/financiero en México.`
-      );
+      prefixLines.push(`Documento adjunto: "${file.originalname}".`);
       parts.push({
         type: "document",
         data: file.buffer.toString("base64"),
@@ -79,7 +78,7 @@ function buildInputBlocks({ message, mode, file }) {
     } else if (PLAIN_TEXT_MIME_TYPES.has(mime)) {
       const fileText = file.buffer.toString("utf-8").slice(0, 30000);
       prefixLines.push(
-        `El usuario adjuntó el archivo de texto "${file.originalname}" con el siguiente contenido:\n\n---\n${fileText}\n---`
+        `Archivo de texto adjunto "${file.originalname}":\n---\n${fileText}\n---`
       );
     } else {
       throw new Error(
@@ -92,7 +91,7 @@ function buildInputBlocks({ message, mode, file }) {
     ...prefixLines,
     userText ||
       (file
-        ? "Explícame en términos simples qué es este documento, qué me piden y qué debo hacer en México."
+        ? "Analiza este documento y dime los puntos clave según las leyes de México."
         : ""),
   ]
     .filter(Boolean)
@@ -107,7 +106,49 @@ function buildInputBlocks({ message, mode, file }) {
   ];
 }
 
-function normalizeResponse(raw) {
+function buildRequestPayload({ message, mode, file, previousInteractionId, stream }) {
+  const payload = {
+    model: LOCKED_MODEL,
+    input: buildInputBlocks({ message, mode, file }),
+    system_instruction: SYSTEM_INSTRUCTION,
+    generation_config: {
+      thinking_level: "low",
+    },
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: legalResponseSchema,
+    },
+  };
+
+  if (stream) {
+    payload.stream = true;
+  }
+
+  if (previousInteractionId) {
+    payload.previous_interaction_id = previousInteractionId;
+  }
+
+  return payload;
+}
+
+function parseJsonResponse(rawText) {
+  if (!rawText) {
+    throw new Error("El modelo no devolvió contenido en esta respuesta.");
+  }
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    const cleaned = rawText
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    return JSON.parse(cleaned);
+  }
+}
+
+export function normalizeResponse(raw) {
   const responseType = ["legal_qa", "tramite", "out_of_scope"].includes(
     raw?.response_type
   )
@@ -168,7 +209,7 @@ function normalizeResponse(raw) {
       section_heading:
         typeof ts.section_heading === "string" && ts.section_heading.trim()
           ? ts.section_heading.trim()
-          : "Datos clave a considerar",
+          : "Datos a considerar",
       urgency: ["alta", "media", "baja", "informativa"].includes(ts.urgency)
         ? ts.urgency
         : "media",
@@ -210,7 +251,7 @@ function normalizeResponse(raw) {
         typeof ts.a_que_ventanilla_ir === "string" &&
         ts.a_que_ventanilla_ir.trim()
           ? ts.a_que_ventanilla_ir.trim()
-          : "Acude al portal oficial o a la institución correspondiente que atiende este asunto en México.",
+          : "Acude al portal oficial o a la institución correspondiente en México.",
     };
   }
 
@@ -220,7 +261,7 @@ function normalizeResponse(raw) {
         typeof raw.everyday_example.title === "string" &&
         raw.everyday_example.title.trim()
           ? raw.everyday_example.title.trim()
-          : "Ejemplo de la vida diaria",
+          : "Ejemplo simple",
       story: raw.everyday_example.story.trim(),
     };
   }
@@ -235,32 +276,18 @@ export async function askLegalTranslator({
   previousInteractionId = null,
 }) {
   const ai = getClient();
-  const model = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
-  const input = buildInputBlocks({ message, mode, file });
-
-  const requestPayload = {
-    model,
-    input,
-    system_instruction: SYSTEM_INSTRUCTION,
-    generation_config: {
-      thinking_level: "low",
-    },
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: legalResponseSchema,
-    },
-  };
-
-  if (previousInteractionId) {
-    requestPayload.previous_interaction_id = previousInteractionId;
-  }
+  const requestPayload = buildRequestPayload({
+    message,
+    mode,
+    file,
+    previousInteractionId,
+    stream: false,
+  });
 
   let interaction;
   try {
     interaction = await ai.interactions.create(requestPayload);
   } catch (err) {
-    // If a previous interaction ID expired or is invalid, retry fresh without losing the turn
     if (previousInteractionId) {
       delete requestPayload.previous_interaction_id;
       interaction = await ai.interactions.create(requestPayload);
@@ -269,27 +296,81 @@ export async function askLegalTranslator({
     }
   }
 
-  const rawText = interaction.output_text;
-  if (!rawText) {
-    throw new Error("El modelo no devolvió contenido en esta respuesta.");
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    // Strip accidental markdown code fences if ever returned
-    const cleaned = rawText
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-    parsed = JSON.parse(cleaned);
-  }
-
+  const parsed = parseJsonResponse(interaction.output_text);
   return {
     interactionId: interaction.id || null,
-    model,
+    model: LOCKED_MODEL,
+    data: normalizeResponse(parsed),
+  };
+}
+
+export async function streamLegalTranslator({
+  message,
+  mode = "auto",
+  file = null,
+  previousInteractionId = null,
+  onStatus,
+  onDelta,
+}) {
+  const ai = getClient();
+  const requestPayload = buildRequestPayload({
+    message,
+    mode,
+    file,
+    previousInteractionId,
+    stream: true,
+  });
+
+  let stream;
+  try {
+    stream = await ai.interactions.create(requestPayload);
+  } catch (err) {
+    if (previousInteractionId) {
+      delete requestPayload.previous_interaction_id;
+      stream = await ai.interactions.create(requestPayload);
+    } else {
+      throw err;
+    }
+  }
+
+  let interactionId = null;
+  let fullText = "";
+  let sentWritingStatus = false;
+
+  for await (const rawEvent of stream) {
+    const event = rawEvent?.data?.event_type ? rawEvent.data : rawEvent;
+    const type = event?.event_type;
+
+    if (type === "interaction.created") {
+      interactionId = event.interaction?.id || interactionId;
+      onStatus?.("thinking");
+    } else if (type === "step.start") {
+      if (event.step?.type === "thought") {
+        onStatus?.("thinking");
+      } else if (event.step?.type === "model_output" && !sentWritingStatus) {
+        sentWritingStatus = true;
+        onStatus?.("writing");
+      }
+    } else if (type === "step.delta") {
+      if (event.delta?.type === "text" && typeof event.delta.text === "string") {
+        if (!sentWritingStatus) {
+          sentWritingStatus = true;
+          onStatus?.("writing");
+        }
+        fullText += event.delta.text;
+        onDelta?.(event.delta.text);
+      }
+    } else if (type === "interaction.completed") {
+      interactionId = event.interaction?.id || interactionId;
+    } else if (type === "error") {
+      throw new Error(event.error?.message || "Error durante el streaming de Gemini.");
+    }
+  }
+
+  const parsed = parseJsonResponse(fullText);
+  return {
+    interactionId,
+    model: LOCKED_MODEL,
     data: normalizeResponse(parsed),
   };
 }

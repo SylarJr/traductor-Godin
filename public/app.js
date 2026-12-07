@@ -527,10 +527,11 @@ function renderActiveConversation() {
   if (state.isSending) {
     const loading = document.createElement("div");
     loading.className = "msg-row assistant";
+    loading.id = "streamingRow";
     loading.innerHTML = `
       <div class="loading-line">
         <span class="spinner" aria-hidden="true"></span>
-        <span>Traduciendo...</span>
+        <span>Analizando según leyes de México...</span>
       </div>
     `;
     els.messagesList.appendChild(loading);
@@ -540,6 +541,240 @@ function renderActiveConversation() {
   requestAnimationFrame(() => {
     els.chatCanvas.scrollTop = els.chatCanvas.scrollHeight;
   });
+}
+
+/* ==========================================================================
+   Incremental Partial JSON Streaming Renderer
+   ========================================================================== */
+
+function readJsonStringAt(str, openQuoteIndex) {
+  let out = "";
+  let i = openQuoteIndex + 1;
+  while (i < str.length) {
+    const ch = str[i];
+    if (ch === '"') {
+      return { value: out, complete: true, endIndex: i };
+    }
+    if (ch === "\\") {
+      if (i + 1 >= str.length) {
+        return { value: out, complete: false, endIndex: i };
+      }
+      const esc = str[i + 1];
+      if (esc === "n") {
+        out += "\n";
+        i += 2;
+      } else if (esc === "r") {
+        i += 2;
+      } else if (esc === "t") {
+        out += "\t";
+        i += 2;
+      } else if (esc === '"' || esc === "\\" || esc === "/") {
+        out += esc;
+        i += 2;
+      } else if (esc === "u") {
+        if (i + 5 >= str.length) {
+          return { value: out, complete: false, endIndex: i };
+        }
+        const hex = str.slice(i + 2, i + 6);
+        const code = parseInt(hex, 16);
+        if (!Number.isNaN(code)) out += String.fromCharCode(code);
+        i += 6;
+      } else {
+        out += esc;
+        i += 2;
+      }
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return { value: out, complete: false, endIndex: str.length };
+}
+
+function extractPartialString(source, key) {
+  const rx = new RegExp(`"${escapeRegex(key)}"\\s*:\\s*"`);
+  const match = rx.exec(source);
+  if (!match) return null;
+  const openQuoteIndex = match.index + match[0].length - 1;
+  return readJsonStringAt(source, openQuoteIndex);
+}
+
+function extractPartialStringArray(source, key) {
+  const rx = new RegExp(`"${escapeRegex(key)}"\\s*:\\s*\\[`);
+  const match = rx.exec(source);
+  if (!match) return [];
+
+  const items = [];
+  let i = match.index + match[0].length;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "]") break;
+    if (ch === '"') {
+      const parsed = readJsonStringAt(source, i);
+      if (parsed.value.trim()) items.push(parsed.value);
+      if (!parsed.complete) break;
+      i = parsed.endIndex + 1;
+    } else {
+      i += 1;
+    }
+  }
+  return items;
+}
+
+function renderPlainParagraphs(text, showCaret = false) {
+  const parts = String(text || "")
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) return "";
+  return parts
+    .map((p, idx) => {
+      const caret =
+        showCaret && idx === parts.length - 1
+          ? '<span class="stream-caret" aria-hidden="true"></span>'
+          : "";
+      return `<p>${escapeHtml(p).replace(/\n/g, "<br />")}${caret}</p>`;
+    })
+    .join("");
+}
+
+function renderStreamingPreview(rawBuffer, phase) {
+  const row = document.getElementById("streamingRow");
+  if (!row) return;
+
+  const badge = extractPartialString(rawBuffer, "jurisdiction_badge");
+  const title = extractPartialString(rawBuffer, "title");
+  const answer = extractPartialString(rawBuffer, "simple_answer");
+
+  if (!title && !answer) {
+    const msg =
+      phase === "writing"
+        ? "Redactando respuesta..."
+        : "Analizando según leyes de México...";
+    row.innerHTML = `
+      <div class="loading-line">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>${msg}</span>
+      </div>
+    `;
+    return;
+  }
+
+  let tramiteHtml = "";
+  const tramiteIdx = rawBuffer.indexOf('"tramite_summary"');
+  if (tramiteIdx !== -1) {
+    const tSlice = rawBuffer.slice(tramiteIdx);
+    const heading = extractPartialString(tSlice, "section_heading");
+    const deadline = extractPartialString(tSlice, "deadline_note");
+    const qLabel = extractPartialString(tSlice, "que_es_label");
+    const qText = extractPartialString(tSlice, "que_es");
+    const cLabel = extractPartialString(tSlice, "consequences_label");
+    const cText = extractPartialString(tSlice, "que_pasa_si_ignoras");
+    const dLabel = extractPartialString(tSlice, "documents_label");
+    const docs = extractPartialStringArray(tSlice, "documentos_necesarios");
+    const lLabel = extractPartialString(tSlice, "location_label");
+    const lText = extractPartialString(tSlice, "a_que_ventanilla_ir");
+
+    if (heading || qText || cText || docs.length || lText) {
+      tramiteHtml = `
+        <div class="tramite-block">
+          <div class="tramite-head">
+            <span class="tramite-head-title">${escapeHtml(heading?.value || "Resumen paso a paso")}</span>
+          </div>
+          ${
+            deadline?.value
+              ? `<div class="tramite-deadline"><strong>Plazo:</strong> ${escapeHtml(deadline.value)}</div>`
+              : ""
+          }
+          <div class="tramite-sections">
+            ${
+              qText?.value
+                ? `<div class="tramite-cell">
+                    <div class="tramite-label-row"><span class="tramite-label">${escapeHtml(qLabel?.value || "Qué es")}</span></div>
+                    <div class="tramite-text">${escapeHtml(qText.value)}</div>
+                  </div>`
+                : ""
+            }
+            ${
+              cText?.value
+                ? `<div class="tramite-cell">
+                    <div class="tramite-label-row"><span class="tramite-label warn">${escapeHtml(cLabel?.value || "Qué pasa si lo ignoras")}</span></div>
+                    <div class="tramite-text">${escapeHtml(cText.value)}</div>
+                  </div>`
+                : ""
+            }
+            ${
+              docs.length
+                ? `<div class="tramite-cell">
+                    <div class="tramite-label-row"><span class="tramite-label">${escapeHtml(dLabel?.value || "Qué documentos necesitas")}</span></div>
+                    <div class="doc-list">${docs
+                      .map(
+                        (d) =>
+                          `<div class="doc-item"><span>• ${escapeHtml(d)}</span></div>`
+                      )
+                      .join("")}</div>
+                  </div>`
+                : ""
+            }
+            ${
+              lText?.value
+                ? `<div class="tramite-cell">
+                    <div class="tramite-label-row"><span class="tramite-label">${escapeHtml(lLabel?.value || "Lugar a acudir")}</span></div>
+                    <div class="tramite-text">${escapeHtml(lText.value)}</div>
+                  </div>`
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  let exampleHtml = "";
+  const exIdx = rawBuffer.indexOf('"everyday_example"');
+  if (exIdx !== -1) {
+    const exSlice = rawBuffer.slice(exIdx);
+    const exTitle = extractPartialString(exSlice, "title");
+    const exStory = extractPartialString(exSlice, "story");
+    if (exStory?.value) {
+      exampleHtml = `
+        <div class="example-note">
+          <div class="example-label">${escapeHtml(exTitle?.value || "Ejemplo simple")}</div>
+          <p class="example-text">${escapeHtml(exStory.value)}${
+            !exStory.complete ? '<span class="stream-caret" aria-hidden="true"></span>' : ""
+          }</p>
+        </div>
+      `;
+    }
+  }
+
+  const isNearBottom =
+    els.chatCanvas.scrollHeight - els.chatCanvas.scrollTop - els.chatCanvas.clientHeight < 120;
+
+  row.innerHTML = `
+    <article class="assistant-msg">
+      ${badge?.value ? `<div class="assistant-meta">${escapeHtml(badge.value)}</div>` : ""}
+      ${title?.value ? `<h2 class="assistant-title">${escapeHtml(title.value)}</h2>` : ""}
+      ${answer?.value ? `<div class="assistant-body">${renderPlainParagraphs(answer.value, !answer.complete)}</div>` : ""}
+      ${tramiteHtml}
+      ${exampleHtml}
+      <div class="stream-status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>${
+          rawBuffer.includes('"glossary"')
+            ? "Preparando tarjetas de tecnicismos..."
+            : tramiteIdx !== -1 && exIdx === -1
+              ? "Armando resumen paso a paso..."
+              : "Escribiendo..."
+        }</span>
+      </div>
+    </article>
+  `;
+
+  if (isNearBottom) {
+    els.chatCanvas.scrollTop = els.chatCanvas.scrollHeight;
+  }
 }
 
 /* ==========================================================================
@@ -651,9 +886,9 @@ async function sendConsulta({ overrideText = null, overrideMode = null } = {}) {
       }
       formData.append("document", fileToUpload);
 
-      response = await fetch("/api/chat", { method: "POST", body: formData });
+      response = await fetch("/api/chat/stream", { method: "POST", body: formData });
     } else {
-      response = await fetch("/api/chat", {
+      response = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -664,19 +899,96 @@ async function sendConsulta({ overrideText = null, overrideMode = null } = {}) {
       });
     }
 
-    const payload = await response.json();
-    if (!response.ok || !payload.ok) {
-      throw new Error(payload?.error || "No se pudo completar la consulta.");
+    if (!response.ok || !response.body) {
+      let errMsg = "No se pudo completar la consulta.";
+      try {
+        const errJson = await response.json();
+        if (errJson?.error) errMsg = errJson.error;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new Error(errMsg);
     }
 
-    conv.lastInteractionId = payload.interactionId || conv.lastInteractionId;
-    if (conv.messages.length === 1 && payload.data?.title) {
-      conv.title = payload.data.title;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let sseBuffer = "";
+    let rawJsonBuffer = "";
+    let currentPhase = "thinking";
+    let finalPayload = null;
+    let rafPending = false;
+
+    const schedulePreviewRender = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        if (state.isSending) {
+          renderStreamingPreview(rawJsonBuffer, currentPhase);
+        }
+      });
+    };
+
+    const handleSseBlock = (block) => {
+      const lines = block.split(/\r?\n/);
+      let eventName = "message";
+      const dataLines = [];
+      for (const line of lines) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+
+      let parsed;
+      try {
+        parsed = JSON.parse(dataLines.join("\n"));
+      } catch {
+        return;
+      }
+
+      if (eventName === "status") {
+        currentPhase = parsed.phase || currentPhase;
+        schedulePreviewRender();
+      } else if (eventName === "delta" && typeof parsed.text === "string") {
+        rawJsonBuffer += parsed.text;
+        schedulePreviewRender();
+      } else if (eventName === "done") {
+        finalPayload = parsed;
+      } else if (eventName === "error") {
+        throw new Error(parsed.error || "Error durante la respuesta de IA.");
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseBuffer += decoder.decode(value, { stream: true });
+      const blocks = sseBuffer.split(/\r?\n\r?\n/);
+      sseBuffer = blocks.pop() || "";
+      for (const block of blocks) {
+        if (block.trim()) handleSseBlock(block);
+      }
+    }
+
+    if (sseBuffer.trim()) {
+      handleSseBlock(sseBuffer);
+    }
+
+    if (!finalPayload || !finalPayload.ok || !finalPayload.data) {
+      throw new Error("La respuesta se interrumpió antes de completarse.");
+    }
+
+    conv.lastInteractionId = finalPayload.interactionId || conv.lastInteractionId;
+    if (conv.messages.length === 1 && finalPayload.data?.title) {
+      conv.title = finalPayload.data.title;
     }
 
     conv.messages.push({
       role: "assistant",
-      data: payload.data,
+      data: finalPayload.data,
       checkedDocs: {},
       timestamp: Date.now(),
     });
