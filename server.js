@@ -4,7 +4,7 @@ import multer from "multer";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  LOCKED_MODEL,
+  DEFAULT_MODEL,
   askLegalTranslator,
   streamLegalTranslator,
 } from "./src/geminiService.js";
@@ -96,7 +96,7 @@ function getFriendlyError(err) {
     rawMsg.includes("Falta configurar")
       ? rawMsg
       : isHighDemand
-        ? "Gemini 4 Hydrogen tiene alta demanda temporal en los servidores de Google. Espera unos segundos e intenta de nuevo."
+        ? "Los servidores de Gemini tienen alta demanda temporal en este momento. Espera unos segundos e intenta de nuevo."
         : status === 429
           ? "El servicio de IA está recibiendo muchas consultas en este momento. Espera unos segundos e intenta de nuevo."
           : status === 401 || status === 403
@@ -109,7 +109,7 @@ app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     app: "Traductor Godín",
-    model: LOCKED_MODEL,
+    model: DEFAULT_MODEL,
     streaming: true,
     configured: Boolean(process.env.GEMINI_API_KEY),
   });
@@ -157,8 +157,10 @@ app.post("/api/chat/stream", parseMultipartIfNeeded, async (req, res) => {
   res.flushHeaders?.();
 
   let clientClosed = false;
-  req.on("close", () => {
-    clientClosed = true;
+  res.on("close", () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+    }
   });
 
   const sendEvent = (eventName, payload) => {
@@ -204,5 +206,5 @@ app.use((req, res) => {
 
 app.listen(PORT, () => {
   console.log(`\n  Traductor Godín activo en http://localhost:${PORT}`);
-  console.log(`  Modelo bloqueado: ${LOCKED_MODEL} (streaming SSE activo)\n`);
+  console.log(`  Modelo principal: ${DEFAULT_MODEL} (streaming SSE + respaldo automático)\n`);
 });

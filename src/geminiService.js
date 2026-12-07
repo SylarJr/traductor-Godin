@@ -2,8 +2,31 @@ import { GoogleGenAI } from "@google/genai";
 import { SYSTEM_INSTRUCTION } from "./legalPrompt.js";
 import { legalResponseSchema } from "./responseSchema.js";
 
-// Modelo bloqueado exclusivamente a Gemini 4 Hydrogen
-export const LOCKED_MODEL = "gemini-4-hydrogen";
+export const DEFAULT_MODEL =
+  process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+
+const FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-4-hydrogen",
+];
+
+function getThinkingLevel(model) {
+  if (/^gemini-4-/i.test(model) || /3\.8-flash/i.test(model)) {
+    return "low";
+  }
+  return "minimal";
+}
+
+function getModelCandidates() {
+  return [...new Set([DEFAULT_MODEL, ...FALLBACK_MODELS])];
+}
+
+function isTransientDemandError(err) {
+  const status = err?.statusCode || err?.status;
+  const msg = String(err?.message || "");
+  return status === 503 || /high demand|overloaded|unavailable/i.test(msg);
+}
 
 const IMAGE_MIME_TYPES = new Set([
   "image/png",
@@ -106,13 +129,20 @@ function buildInputBlocks({ message, mode, file }) {
   ];
 }
 
-function buildRequestPayload({ message, mode, file, previousInteractionId, stream }) {
+function buildRequestPayload({
+  model,
+  message,
+  mode,
+  file,
+  previousInteractionId,
+  stream,
+}) {
   const payload = {
-    model: LOCKED_MODEL,
+    model,
     input: buildInputBlocks({ message, mode, file }),
     system_instruction: SYSTEM_INSTRUCTION,
     generation_config: {
-      thinking_level: "low",
+      thinking_level: getThinkingLevel(model),
     },
     response_format: {
       type: "text",
@@ -276,32 +306,48 @@ export async function askLegalTranslator({
   previousInteractionId = null,
 }) {
   const ai = getClient();
-  const requestPayload = buildRequestPayload({
-    message,
-    mode,
-    file,
-    previousInteractionId,
-    stream: false,
-  });
+  const candidates = getModelCandidates();
+  let lastError;
 
-  let interaction;
-  try {
-    interaction = await ai.interactions.create(requestPayload);
-  } catch (err) {
-    if (previousInteractionId) {
-      delete requestPayload.previous_interaction_id;
-      interaction = await ai.interactions.create(requestPayload);
-    } else {
-      throw err;
+  for (const model of candidates) {
+    const requestPayload = buildRequestPayload({
+      model,
+      message,
+      mode,
+      file,
+      previousInteractionId,
+      stream: false,
+    });
+
+    try {
+      let interaction;
+      try {
+        interaction = await ai.interactions.create(requestPayload);
+      } catch (err) {
+        if (previousInteractionId && !isTransientDemandError(err)) {
+          delete requestPayload.previous_interaction_id;
+          interaction = await ai.interactions.create(requestPayload);
+        } else {
+          throw err;
+        }
+      }
+
+      const parsed = parseJsonResponse(interaction.output_text);
+      return {
+        interactionId: interaction.id || null,
+        model,
+        data: normalizeResponse(parsed),
+      };
+    } catch (err) {
+      lastError = err;
+      if (!isTransientDemandError(err)) {
+        throw err;
+      }
+      console.warn(`[geminiService] ${model} saturado (503), probando respaldo...`);
     }
   }
 
-  const parsed = parseJsonResponse(interaction.output_text);
-  return {
-    interactionId: interaction.id || null,
-    model: LOCKED_MODEL,
-    data: normalizeResponse(parsed),
-  };
+  throw lastError;
 }
 
 export async function streamLegalTranslator({
@@ -313,64 +359,85 @@ export async function streamLegalTranslator({
   onDelta,
 }) {
   const ai = getClient();
-  const requestPayload = buildRequestPayload({
-    message,
-    mode,
-    file,
-    previousInteractionId,
-    stream: true,
-  });
+  const candidates = getModelCandidates();
+  let lastError;
 
-  let stream;
-  try {
-    stream = await ai.interactions.create(requestPayload);
-  } catch (err) {
-    if (previousInteractionId) {
-      delete requestPayload.previous_interaction_id;
-      stream = await ai.interactions.create(requestPayload);
-    } else {
-      throw err;
-    }
-  }
+  for (const model of candidates) {
+    const requestPayload = buildRequestPayload({
+      model,
+      message,
+      mode,
+      file,
+      previousInteractionId,
+      stream: true,
+    });
 
-  let interactionId = null;
-  let fullText = "";
-  let sentWritingStatus = false;
-
-  for await (const rawEvent of stream) {
-    const event = rawEvent?.data?.event_type ? rawEvent.data : rawEvent;
-    const type = event?.event_type;
-
-    if (type === "interaction.created") {
-      interactionId = event.interaction?.id || interactionId;
-      onStatus?.("thinking");
-    } else if (type === "step.start") {
-      if (event.step?.type === "thought") {
-        onStatus?.("thinking");
-      } else if (event.step?.type === "model_output" && !sentWritingStatus) {
-        sentWritingStatus = true;
-        onStatus?.("writing");
-      }
-    } else if (type === "step.delta") {
-      if (event.delta?.type === "text" && typeof event.delta.text === "string") {
-        if (!sentWritingStatus) {
-          sentWritingStatus = true;
-          onStatus?.("writing");
+    try {
+      let stream;
+      try {
+        stream = await ai.interactions.create(requestPayload);
+      } catch (err) {
+        if (previousInteractionId && !isTransientDemandError(err)) {
+          delete requestPayload.previous_interaction_id;
+          stream = await ai.interactions.create(requestPayload);
+        } else {
+          throw err;
         }
-        fullText += event.delta.text;
-        onDelta?.(event.delta.text);
       }
-    } else if (type === "interaction.completed") {
-      interactionId = event.interaction?.id || interactionId;
-    } else if (type === "error") {
-      throw new Error(event.error?.message || "Error durante el streaming de Gemini.");
+
+      let interactionId = null;
+      let fullText = "";
+      let sentWritingStatus = false;
+
+      for await (const rawEvent of stream) {
+        const event = rawEvent?.data?.event_type ? rawEvent.data : rawEvent;
+        const type = event?.event_type;
+
+        if (type === "interaction.created") {
+          interactionId = event.interaction?.id || interactionId;
+          onStatus?.("thinking");
+        } else if (type === "step.start") {
+          if (event.step?.type === "thought") {
+            onStatus?.("thinking");
+          } else if (event.step?.type === "model_output" && !sentWritingStatus) {
+            sentWritingStatus = true;
+            onStatus?.("writing");
+          }
+        } else if (type === "step.delta") {
+          if (event.delta?.type === "text" && typeof event.delta.text === "string") {
+            if (!sentWritingStatus) {
+              sentWritingStatus = true;
+              onStatus?.("writing");
+            }
+            fullText += event.delta.text;
+            onDelta?.(event.delta.text);
+          }
+        } else if (type === "interaction.completed") {
+          interactionId = event.interaction?.id || interactionId;
+          if (!fullText && event.interaction?.output_text) {
+            fullText = event.interaction.output_text;
+          }
+        } else if (type === "error") {
+          throw new Error(
+            event.error?.message || "Error durante el streaming de Gemini."
+          );
+        }
+      }
+
+      const parsed = parseJsonResponse(fullText);
+      return {
+        interactionId,
+        model,
+        data: normalizeResponse(parsed),
+      };
+    } catch (err) {
+      lastError = err;
+      if (!isTransientDemandError(err)) {
+        throw err;
+      }
+      console.warn(`[geminiService] ${model} saturado (503), probando respaldo...`);
     }
   }
 
-  const parsed = parseJsonResponse(fullText);
-  return {
-    interactionId,
-    model: LOCKED_MODEL,
-    data: normalizeResponse(parsed),
-  };
+  throw lastError;
 }
